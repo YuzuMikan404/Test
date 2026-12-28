@@ -18,7 +18,7 @@ jobs:
           set -eu
           test "$(printf %s "$A" | sha256sum | cut -d' ' -f1)" = "794933d48c679bece4b66f8f11de754135e71049e2c777d6d32b71f6ecb5738c"
           case "$B" in dev|main) ;; *[!0-9a-f]*|"") exit 1 ;; *) test "${#B}" -eq 40 ;; esac
-          case "$(printf %s "$C" | sha256sum | cut -d' ' -f1)" in 04783c2364c1672b371ac0fec96bec8f294480a2e5695941e8738972efdc3ba6|dfc78dab3174f2ea4fe000f328ec1b1da8b11fa0c7ede0f5d6e4af7d9e8da523) ;; *) exit 1 ;; esac
+          case "$(printf %s "$C" | sha256sum | cut -d' ' -f1)" in a2bc7a2b570bd8b6b2eaa0c1c00cc6d7da636539f7af98c648e9e6a0dc68eeac) ;; *) exit 1 ;; esac
           case "$D" in 17|21) ;; *) exit 1 ;; esac
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with: {repository: "${{ inputs.a }}", ref: "${{ inputs.b }}", persist-credentials: false, submodules: false}
