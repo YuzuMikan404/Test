@@ -1,0 +1,73 @@
+name: x
+on:
+  workflow_dispatch:
+    inputs:
+      a: {required: true, type: string}
+      b: {required: true, type: string}
+      c: {required: true, type: string}
+      d: {required: true, type: string}
+permissions: {contents: read}
+jobs:
+  x:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions: {contents: write}
+    steps:
+      - env: {A: "${{ inputs.a }}", B: "${{ inputs.b }}", C: "${{ inputs.c }}", D: "${{ inputs.d }}"}
+        run: |
+          set -eu
+          test "$(printf %s "$A" | sha256sum | cut -d' ' -f1)" = "794933d48c679bece4b66f8f11de754135e71049e2c777d6d32b71f6ecb5738c"
+          case "$B" in dev|main) ;; *[!0-9a-f]*|"") exit 1 ;; *) test "${#B}" -eq 40 ;; esac
+          case "$(printf %s "$C" | sha256sum | cut -d' ' -f1)" in 04783c2364c1672b371ac0fec96bec8f294480a2e5695941e8738972efdc3ba6|dfc78dab3174f2ea4fe000f328ec1b1da8b11fa0c7ede0f5d6e4af7d9e8da523) ;; *) exit 1 ;; esac
+          case "$D" in 17|21) ;; *) exit 1 ;; esac
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {repository: "${{ inputs.a }}", ref: "${{ inputs.b }}", persist-credentials: false, submodules: false}
+      - id: s
+        run: echo "v=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: {distribution: temurin, java-version: "${{ inputs.d }}"}
+      - run: |
+          set -eu
+          M="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$M" --licenses >/dev/null || true
+          "$M" "platforms;android-37" "build-tools;37.0.0" || "$M" "platforms;android-36" "build-tools;36.0.0"
+      - env: {C: "${{ inputs.c }}"}
+        run: ./gradlew "$C" --stacktrace
+      - run: |
+          set -eu
+          rm -rf /tmp/o /tmp/p
+          mkdir -p /tmp/o
+          find app/build/outputs/apk -name '*.apk' -type f -exec cp {} /tmp/o/ \;
+          test "$(ls /tmp/o/*.apk | wc -l)" -eq 1
+      - env:
+          K1: ${{ secrets.TEST_KEYSTORE_BASE64 }}
+          K2: ${{ secrets.TEST_KEYSTORE_PASSWORD }}
+          K3: ${{ secrets.TEST_KEY_ALIAS }}
+          K4: ${{ secrets.TEST_KEY_PASSWORD }}
+        run: |
+          set -eu
+          test -n "$K1"
+          printf '%s' "$K1" | base64 -d > /tmp/k
+          chmod 600 /tmp/k
+          T="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          mkdir -p /tmp/p
+          for f in /tmp/o/*.apk; do
+            n="$(basename "$f")"
+            "$T/zipalign" -f -p 4 "$f" "/tmp/$n"
+            "$T/apksigner" sign --ks /tmp/k --ks-key-alias "$K3" --ks-pass "env:K2" --key-pass "env:K4" --out "/tmp/p/$n" "/tmp/$n"
+            "$T/apksigner" verify "/tmp/p/$n"
+          done
+          rm -f /tmp/k
+          (cd /tmp/p && sha256sum *.apk > s.txt)
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          A: ${{ inputs.a }}
+          B: ${{ inputs.b }}
+          C: ${{ inputs.c }}
+          V: ${{ steps.s.outputs.v }}
+        run: |
+          set -eu
+          TAG="x-${{ github.run_id }}-${{ github.run_attempt }}"
+          printf 'x\n%s@%s\n%s\n%s\n' "$A" "$B" "$V" "$C" > n.md
+          cat /tmp/p/s.txt >> n.md
+          gh release create "$TAG" /tmp/p/*.apk --repo "${{ github.repository }}" --draft --title "$TAG" --notes-file n.md
